@@ -1,0 +1,86 @@
+# AIDMP power for Kiro
+
+Build a whole project from a **Statement of Work** with Kiro, while **[AIDMP](https://github.com/UDAYKIRAN2725/AIDMP)** (AI Development Management Platform) tracks every step and lets you steer from a dashboard.
+
+```
+You: "@aidmp build the project"
+ └─ Kiro starts AIDMP in Docker and connects to it
+ └─ reads your SOW → proposes a task plan → waits for your approval in the AIDMP Inbox
+ └─ builds task by task: code → review → tests → commit, reporting everything live
+ └─ stops and asks you in the Inbox for decisions, credentials, repeated failures and before any push
+```
+
+## Requirements
+
+- Kiro IDE
+- Docker Desktop (running)
+- Git
+- Node.js 20.16 or newer, which provides `npx`
+
+## Install
+
+1. In Kiro, open the **Powers** panel and choose **Add Custom Power**.
+2. Choose **Import power from GitHub** and enter `https://github.com/UDAYKIRAN2725/aidmp-kiro-power`.
+
+## Use
+
+1. In Kiro, type **"@aidmp set up"**. Kiro clones AIDMP into `~/.aidmp/app` and starts it in Docker. The first build takes a few minutes. Then open the UI at http://localhost:8080.
+2. In the AIDMP UI, go to **Projects**, then **New project**. Enter a name, the **Git repository URL** of the project to build, and attach the **SOW** (PDF or DOCX).
+3. Open an empty folder in Kiro, the workspace where the code will live, and type **"@aidmp build the project"**.
+4. Watch progress on the dashboard. Answer requests in the **Inbox**:
+
+| Request | What you do |
+| --- | --- |
+| Plan approval | Approve the task plan, or reject it with feedback |
+| Decision | Pick an option, or give instructions |
+| Question | Type an answer |
+| Access request | Add the named keys to the project's `.env`, then click **Done**. Never paste secrets into AIDMP. |
+| Push approval | Approve before Kiro pushes to your repository |
+
+Kiro waits at each request until you respond.
+
+## What's inside
+
+| Path | Purpose |
+| --- | --- |
+| `plugin.json` | Power manifest and activation keywords (Agent Plugins format) |
+| `mcp.json` | Runs the AIDMP MCP server with `npx` from this repository |
+| `server/` | MCP server (Node.js, stdio) with the `aidmp_*` tools |
+| `skills/aidmp-setup` | Install, start and connect to AIDMP |
+| `skills/aidmp-build` | The SOW-to-delivery workflow with checkpoints |
+| `dev.kiro/INSTRUCTIONS.md` | Power overview for Kiro |
+| `dev.kiro/steering/aidmp-rules.md` | Standing rules: status reporting, checkpoints, secrets, git |
+
+### MCP tools
+
+- **Environment:** `aidmp_setup`, `aidmp_status`, `aidmp_stop`
+- **Projects:** `aidmp_list_projects`, `aidmp_get_project_context`, `aidmp_read_sow`, `aidmp_update_project`
+- **Agents:** `aidmp_register_agent`, `aidmp_start_execution`, `aidmp_log`, `aidmp_finish_execution`
+- **Tasks:** `aidmp_create_tasks`, `aidmp_update_task`
+- **Checkpoints:** `aidmp_request_approval`, `aidmp_wait_for_approval`
+- **Reporting:** `aidmp_report_git`, `aidmp_report_tests`, `aidmp_report_error`, `aidmp_add_activity`
+
+## Configuration
+
+`aidmp_setup` stores its settings in `~/.aidmp/config.json`: ports, a generated agent API token, and the database password. Advanced overrides are environment variables on the MCP server:
+
+| Variable | Default |
+| --- | --- |
+| `AIDMP_HOME` | `~/.aidmp` |
+| `AIDMP_REPO_URL` | `https://github.com/UDAYKIRAN2725/AIDMP.git` |
+| `AIDMP_REPO_REF` | `main` |
+| `AIDMP_APP_DIR` | `~/.aidmp/app` |
+| `AIDMP_API_URL` | `http://localhost:<apiPort>/api` |
+| `AIDMP_TOKEN` | the token from `config.json` |
+
+To use other ports, ask Kiro, for example: "@aidmp set up on API port 4100 and UI port 8090".
+
+## Development
+
+```bash
+npm install
+# With an AIDMP API running locally:
+AIDMP_API_URL=http://localhost:4000/api npm run test:e2e
+```
+
+The end-to-end test starts the MCP server with a real MCP client and runs a mini build flow. It plays the human's Inbox responses through the REST API.
