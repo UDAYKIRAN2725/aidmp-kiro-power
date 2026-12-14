@@ -1,0 +1,25 @@
+{
+  "name": "aidmp-kiro-power",
+  "version": "0.1.0",
+  "description": "Kiro power + MCP server that lets Kiro build a project from an SOW while AIDMP tracks every step and asks a human at checkpoints.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "aidmp-mcp": "server/index.js"
+  },
+  "files": ["server", "plugin.json", "mcp.json", "skills", "dev.kiro", "README.md"],
+  "engines": {
+    "node": ">=20.16"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "test:e2e": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.0.0"
+  }
+}

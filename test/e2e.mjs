@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+/**
+ * End-to-end test: starts the MCP server over stdio with a real MCP client and drives a mini build flow
+ * against a running AIDMP API. Simulates the human (Inbox) with direct REST calls.
+ *   AIDMP_API_URL=http://localhost:4000/api [AIDMP_TOKEN=...] node test/e2e.mjs
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+
+const API = process.env.AIDMP_API_URL ?? 'http://localhost:4000/api';
+const TOKEN = process.env.AIDMP_TOKEN ?? '';
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aidmp-e2e-'));
+let passed = 0;
+let failed = 0;
+const check = (name, cond, extra) => {
+  if (cond) { passed++; console.log(`  ✓ ${name}`); }
+  else { failed++; console.log(`  ✗ ${name}`, extra === undefined ? '' : JSON.stringify(extra).slice(0, 400)); }
+};
+
+async function rest(method, p, body, form) {
+  const headers = {};
+  if (TOKEN) headers.Authorization = `Bearer ${TOKEN}`;
+  if (body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(API + p, { method, headers, body: form ?? (body ? JSON.stringify(body) : undefined) });
+  return res.status === 204 ? null : (await res.json()).data;
+}
+
+function textPdf(text) {
+  const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return new Blob([out], { type: 'application/pdf' });
+}
+
+const client = new Client({ name: 'aidmp-e2e', version: '0.0.1' });
+const transport = new StdioClientTransport({
+  command: process.execPath,
+  args: [path.resolve('server/index.js')],
+  env: { ...process.env, AIDMP_HOME: home, AIDMP_API_URL: API, AIDMP_TOKEN: TOKEN },
+  stderr: 'ignore',
+});
+await client.connect(transport);
+
+async function call(name, args = {}) {
+  const r = await client.callTool({ name, arguments: args });
+  const text = r.content?.[0]?.text ?? '';
+  let data = text;
+  try { data = JSON.parse(text); } catch { /* plain text */ }
+  return { isError: !!r.isError, data, text };
+}
+
+console.log(`MCP e2e against ${API}\n`);
+
+const { tools } = await client.listTools();
+check(`lists ${tools.length} tools`, tools.length === 19 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
+
+const status = await call('aidmp_status');
+check('aidmp_status ready', status.data.status === 'ready', status.data);
+
+// The "user" creates a project with SOW + repo in the UI.
+const form = new FormData();
+form.append('name', `E2E ${Date.now()}`);
+form.append('gitRepoUrl', 'https://github.com/example/todo-app');
+form.append('sow', textPdf('SOW: Build a todo app with user login and task lists'), 'sow.pdf');
+const project = await rest('POST', '/projects', null, form);
+check('user created project with SOW', !!project?.id, project);
+const projectId = project.id;
+
+const list = await call('aidmp_list_projects');
+check('aidmp_list_projects finds it', Array.isArray(list.data) && list.data.some((p) => p.id === projectId && p.documents === 1), list.data);
+const ctx = await call('aidmp_get_project_context', { projectId });
+check('aidmp_get_project_context', ctx.data.project?.id === projectId && ctx.data.documents.length === 1, ctx.data);
+const sow = await call('aidmp_read_sow', { projectId });
+check('aidmp_read_sow returns text', !sow.isError && sow.data.text.includes('todo app'), sow.data);
+
+const ids = {};
+for (const [name, type] of [['E2E Planner', 'PLANNER'], ['E2E Developer', 'DEVELOPER'], ['E2E Tester', 'TESTER'], ['E2E Reviewer', 'REVIEWER']]) {
+  const r = await call('aidmp_register_agent', { name, type, projectId });
+  ids[type] = r.data.id;
+}
+check('aidmp_register_agent x4', Object.values(ids).every(Boolean), ids);
+const again = await call('aidmp_register_agent', { name: 'e2e developer', type: 'DEVELOPER', projectId });
+check('register is idempotent (case-insensitive)', again.data.id === ids.DEVELOPER, again.data);
+
+await call('aidmp_update_project', { projectId, status: 'PLANNING' });
+const plan = await call('aidmp_start_execution', { agentId: ids.PLANNER, summary: 'Planning from SOW' });
+check('aidmp_start_execution', !!plan.data.executionId, plan.data);
+const lg = await call('aidmp_log', { executionId: plan.data.executionId, lines: [{ message: 'Read SOW' }, { message: 'Drafted 3 tasks' }] });
+check('aidmp_log', lg.data.appended === 2, lg.data);
+
+const ap = await call('aidmp_request_approval', { projectId, type: 'PLAN_APPROVAL', title: 'Approve plan (3 tasks)', description: '1. Setup\n2. Auth\n3. Lists', agentId: ids.PLANNER });
+check('aidmp_request_approval', !!ap.data.approvalId, ap.data);
+const w1 = await call('aidmp_wait_for_approval', { approvalId: ap.data.approvalId, timeoutSec: 5 });
+check('wait returns PENDING after timeout', w1.data.status === 'PENDING', w1.data);
+const waiting = call('aidmp_wait_for_approval', { approvalId: ap.data.approvalId, timeoutSec: 30 });
+await new Promise((r) => setTimeout(r, 500));
+await rest('POST', `/approvals/${ap.data.approvalId}/respond`, { status: 'APPROVED', response: 'Looks good' }); // the human in the Inbox
+const w2 = await waiting;
+check('wait wakes on human approval', w2.data.status === 'APPROVED' && w2.data.response === 'Looks good', w2.data);
+
+const created = await call('aidmp_create_tasks', {
+  projectId,
+  actorName: 'E2E Planner',
+  tasks: [
+    { key: 'setup', title: 'Project setup', priority: 'HIGH', acceptanceCriteria: '- repo builds', assigneeId: ids.DEVELOPER },
+    { key: 'auth', title: 'User login', dependsOnKeys: ['setup'], assigneeId: ids.DEVELOPER },
+    { key: 'lists', title: 'Task lists', dependsOnKeys: ['auth'] },
+  ],
+});
+check('aidmp_create_tasks', Array.isArray(created.data) && created.data.length === 3 && created.data[2].dependsOn.length === 1, created.data);
+await call('aidmp_finish_execution', { executionId: plan.data.executionId, status: 'COMPLETED', summary: 'Plan approved' });
+await call('aidmp_update_project', { projectId, status: 'IN_PROGRESS' });
+
+const setupTask = created.data.find((t) => t.key === 'setup');
+const st = await call('aidmp_update_task', { taskId: setupTask.id, status: 'IN_PROGRESS' });
+check('aidmp_update_task → IN_PROGRESS', st.data.status === 'IN_PROGRESS', st.data);
+const dev = await call('aidmp_start_execution', { agentId: ids.DEVELOPER, taskId: setupTask.id });
+const commit = await call('aidmp_report_git', { projectId, taskId: setupTask.id, type: 'COMMIT', title: `feat(#${setupTask.number}): scaffold`, branch: 'main', sha: 'a1b2c3d4e5f6', authorName: 'E2E Developer', additions: 200, deletions: 3 });
+check('aidmp_report_git', commit.data.recorded === true, commit.data);
+const tests = await call('aidmp_report_tests', { projectId, taskId: setupTask.id, suiteName: 'unit', status: 'FAILED', totalTests: 10, passedTests: 9, failedTests: 1, commitSha: 'a1b2c3d4e5f6' });
+check('aidmp_report_tests', !!tests.data.id, tests.data);
+const err = await call('aidmp_report_error', { projectId, taskId: setupTask.id, agentId: ids.DEVELOPER, message: 'Test x failed', severity: 'MEDIUM', source: 'test' });
+check('aidmp_report_error', !!err.data.id, err.data);
+const badTests = await call('aidmp_report_tests', { projectId, suiteName: 'bad', status: 'PASSED', totalTests: 1, passedTests: 5, failedTests: 0 });
+check('API validation surfaces as tool error', badTests.isError && /cannot exceed/i.test(badTests.text), badTests.text);
+await call('aidmp_update_task', { taskId: setupTask.id, status: 'DONE' });
+const fin = await call('aidmp_finish_execution', { executionId: dev.data.executionId, status: 'COMPLETED', summary: 'Setup done' });
+check('aidmp_finish_execution', fin.data.status === 'COMPLETED', fin.data);
+const act = await call('aidmp_add_activity', { projectId, actorName: 'E2E Developer', action: 'milestone', message: 'Setup complete' });
+check('aidmp_add_activity', act.data.recorded === true, act.data);
+
+const missing = await call('aidmp_get_project_context', { projectId: '00000000-0000-0000-0000-000000000000' });
+check('unknown project → tool error', missing.isError && /not found/i.test(missing.text), missing.text);
+const badArgs = await client.callTool({ name: 'aidmp_update_task', arguments: { taskId: 'nope' } }).catch((e) => ({ isError: true, content: [{ text: e.message }] }));
+check('invalid arguments rejected', badArgs.isError, badArgs);
+
+const after = await rest('GET', `/projects/${projectId}`);
+check('dashboard reflects progress (1/3 done)', after.taskBreakdown.DONE === 1 && after.status === 'IN_PROGRESS', after.taskBreakdown);
+
+// cleanup
+await rest('DELETE', `/projects/${projectId}`);
+for (const id of Object.values(ids)) await rest('DELETE', `/agents/${id}`);
+await client.close();
+fs.rmSync(home, { recursive: true, force: true });
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

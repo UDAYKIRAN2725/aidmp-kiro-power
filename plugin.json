@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "aidmp",
+  "version": "0.1.0",
+  "description": "Build a whole project from a Statement of Work while AIDMP (AI Development Management Platform) tracks every task, execution, commit, test and error, and asks you to approve plans, decisions and pushes from its dashboard.",
+  "author": {
+    "name": "Uday Kiran",
+    "url": "https://github.com/UDAYKIRAN2725"
+  },
+  "keywords": ["aidmp", "@aidmp", "statement of work", "sow", "build the project", "project management dashboard", "track development", "human approval"],
+  "homepage": "https://github.com/UDAYKIRAN2725/AIDMP",
+  "repository": "https://github.com/UDAYKIRAN2725/aidmp-kiro-power",
+  "license": "MIT"
+}
