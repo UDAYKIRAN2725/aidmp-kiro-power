@@ -9,6 +9,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { api } from './api.js';
 import { getStatus, startSetup, stopStack } from './setup.js';
+import { registerSpikeTools } from './spike.js';
 
 const server = new McpServer({ name: 'aidmp', version: '0.1.0' });
 
@@ -25,6 +26,8 @@ function tool(name, description, shape, handler) {
     }
   });
 }
+
+registerSpikeTools(tool, z); // Phase 0 diagnostics: remove after the feasibility test
 
 const uuid = () => z.string().uuid();
 const TASK_STATUS = z.enum(['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED']);

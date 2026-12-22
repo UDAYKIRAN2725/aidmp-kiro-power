@@ -65,7 +65,7 @@ async function call(name, args = {}) {
 console.log(`MCP e2e against ${API}\n`);
 
 const { tools } = await client.listTools();
-check(`lists ${tools.length} tools`, tools.length === 19 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
+check(`lists ${tools.length} tools`, tools.length === 22 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
 
 const status = await call('aidmp_status');
 check('aidmp_status ready', status.data.status === 'ready', status.data);
