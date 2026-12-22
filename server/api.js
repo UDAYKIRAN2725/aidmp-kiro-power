@@ -9,9 +9,17 @@ export class AidmpError extends Error {
 }
 
 /** Minimal REST client for the AIDMP API. Reads URL and token from config on every call (setup may change them). */
+let workerId = null;
+/** After aidmp_connect, every request carries the worker id so AIDMP can show this session as online. */
+export const setWorkerId = (id) => {
+  workerId = id;
+};
+export const getWorkerId = () => workerId;
+
 export async function api(method, path, body, { timeoutMs = 30_000 } = {}) {
   const { apiUrl, token } = loadConfig();
   const headers = { Accept: 'application/json' };
+  if (workerId) headers['X-AIDMP-Worker'] = workerId;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 

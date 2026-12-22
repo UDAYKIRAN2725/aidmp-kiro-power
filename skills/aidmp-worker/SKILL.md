@@ -1,0 +1,41 @@
+---
+name: aidmp-worker
+description: Connect this Kiro session to AIDMP and work on builds that the user starts, pauses and stops from the AIDMP web UI. Use when the user says "aidmp connect", "connect to aidmp", or asks you to wait for work from AIDMP.
+---
+
+# Work for AIDMP
+
+In this mode the user controls you from the AIDMP web UI. You stay connected, take the jobs they start, and report everything back. Do not wait for chat messages.
+
+## Step 1: Connect
+1. Call `aidmp_status`. If AIDMP isn't **ready**, follow the **aidmp-setup** skill first.
+2. Call `aidmp_connect` with `workspacePath` set to the absolute path of the folder open in this workspace. That folder is where the project's code will live.
+3. Tell the user, in two or three lines:
+   - they're connected;
+   - they can start a build from the project page in the AIDMP UI (give `webUrl` from `aidmp_status`);
+   - you'll wait here and keep this chat open.
+4. If Kiro asks to approve an `aidmp_` tool, tell the user to choose **Trust** so the loop isn't interrupted.
+
+## Step 2: Wait for a job
+Call `aidmp_next_job`.
+- **`job` is null:** call `aidmp_next_job` again right away. Don't write anything between empty polls.
+- **A job arrives:** tell the user in one line which project you picked up, then go to step 3.
+- **`resumed` is true:** this is unfinished work from an earlier chat. Call `aidmp_get_project_context` to see where it stands, then continue it in step 3 without redoing finished tasks.
+
+## Step 3: Do the job
+For a `BUILD_PROJECT` job, follow the **aidmp-build** skill for `job.project.id`.
+- The project is already chosen. Skip its project-picking step.
+- Treat `job.instructions`, when present, as extra guidance from the user.
+- **Call `aidmp_job_checkpoint` with the job id before you start each task, and before you raise an approval.** Obey the result:
+  - `continue`: go on.
+  - `paused`: do nothing else and call `aidmp_job_checkpoint` again. Repeat until it returns something else.
+  - `stop`: stop working. Finish any open executions, leave the code as it is, and call `aidmp_complete_job` with status `CANCELLED` and a short summary of what was done.
+- At the end, call `aidmp_complete_job`: `COMPLETED` when the whole plan is done, `FAILED` if the job couldn't be finished. The summary says what was built and what is left.
+
+## Step 4: Wait for the next job
+Go back to step 2.
+
+## Rules
+- Never end the loop yourself, and never ask the user whether to continue. Stop only if the user tells you to in chat, or if `aidmp_next_job` keeps failing. In that case say what the error is.
+- Keep chat messages short. The detailed progress belongs in AIDMP (task statuses, logs, activity).
+- Checkpoints for decisions, credentials and pushes still go through the AIDMP Inbox, as described in the `aidmp-rules` steering.

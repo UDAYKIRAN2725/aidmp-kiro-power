@@ -8,6 +8,9 @@ These rules apply whenever you work on a project tracked in AIDMP.
 - Report every commit with `aidmp_report_git`, every test run with `aidmp_report_tests`, and every real failure with `aidmp_report_error`.
 - Keep log lines short and factual: what you did, what you found, what's next. Never log secrets, tokens or full `.env` contents.
 
+## The user controls the job
+When you are working on an AIDMP job, call `aidmp_job_checkpoint` before each task and before raising an approval. The user can pause or stop the job from the UI at any time. Obey `paused` (wait) and `stop` (wrap up, then `aidmp_complete_job` with CANCELLED).
+
 ## Human checkpoints are mandatory
 Raise a request with `aidmp_request_approval`, tell the user in chat that it's waiting in the AIDMP Inbox (give the UI URL), then call `aidmp_wait_for_approval` repeatedly until it's no longer PENDING. Don't do the gated work while you wait.
 

@@ -11,7 +11,9 @@ Follow the steps in order. Follow the `aidmp-rules` steering at all times: keep 
 Call `aidmp_status`. If it isn't **ready**, run the **aidmp-setup** skill first.
 
 ## Step 2: Pick the project
-Call `aidmp_list_projects`.
+**Started from a job** (you're running the aidmp-worker skill and `aidmp_next_job` gave you a job): the project is `job.project.id`. Skip the rest of this step, except for the "Resume" and "Missing pieces" checks below.
+
+Otherwise, call `aidmp_list_projects`.
 - If the user named a project, use it.
 - If there is exactly one project with a SOW, confirm it with the user in one sentence and continue.
 - Otherwise, ask the user which project to build.
@@ -54,30 +56,31 @@ The project code lives in the user's current Kiro workspace. AIDMP only tracks i
 
 ## Step 6: Build task by task
 Repeat until no TODO tasks are left.
-1. **Pick** the next TODO task whose dependencies are all DONE. Re-read the context if unsure.
-2. **Start:**
+1. **Checkpoint** (only when running a job): call `aidmp_job_checkpoint` and obey it, as described in the aidmp-worker skill.
+2. **Pick** the next TODO task whose dependencies are all DONE. Re-read the context if unsure.
+3. **Start:**
    - set the task to IN_PROGRESS;
    - start an execution for Kiro Developer with `taskId`;
    - log the approach.
-3. **Implement** the task in the workspace, following its acceptance criteria. Log milestones.
-4. **Checkpoints while implementing:**
+4. **Implement** the task in the workspace, following its acceptance criteria. Log milestones.
+5. **Checkpoints while implementing:**
    - Needs credentials or external access: raise an `ACCESS_REQUEST` naming which `.env` keys to add, and wait.
    - Unclear requirement or an important choice: raise a `QUESTION` or `DECISION`, and wait.
-5. **Review:**
+6. **Review:**
    - set the task to IN_REVIEW;
    - start a Kiro Reviewer execution;
    - check the diff against the acceptance criteria, fix what's needed, and log the findings;
    - finish the review execution.
-6. **Test:**
+7. **Test:**
    - set the task to TESTING;
    - start a Kiro Tester execution;
    - run the relevant tests (add them if missing);
    - report the results with `aidmp_report_tests`.
-7. **Failures:**
+8. **Failures:**
    - Fix and re-test, up to 2 attempts, reporting each failure with `aidmp_report_error`.
    - Still failing: raise a `DECISION` with options such as "Try a different approach", "Skip this task for now" and "Stop and let me look", then follow the answer.
    - If the task is abandoned, set it to FAILED and finish the execution as FAILED.
-8. **Commit and finish:**
+9. **Commit and finish:**
    - commit locally (`feat(#<number>): ...`) and report it with `aidmp_report_git` (type COMMIT, sha, branch, additions and deletions from `git show --shortstat`);
    - set the task to DONE;
    - finish the executions as COMPLETED.

@@ -26,8 +26,10 @@ You: "@aidmp build the project"
 
 1. In Kiro, type **"@aidmp set up"**. Kiro clones AIDMP into `~/.aidmp/app` and starts it in Docker. The first build takes a few minutes. Then open the UI at http://localhost:8080.
 2. In the AIDMP UI, go to **Projects**, then **New project**. Enter a name, the **Git repository URL** of the project to build, and attach the **SOW** (PDF or DOCX).
-3. Open an empty folder in Kiro, the workspace where the code will live, and type **"@aidmp build the project"**.
-4. Watch progress on the dashboard. Answer requests in the **Inbox**:
+3. Open an empty folder in Kiro, the workspace where the code will live, start a chat, and type **"aidmp connect"**. Kiro connects to AIDMP and waits for work. If Kiro asks to approve an `aidmp_` tool, choose **Trust** so the loop isn't interrupted. Keep this chat open.
+4. In the AIDMP UI, open the project and click **Start build**. Kiro picks it up, plans from the SOW, and asks you to approve the plan in the **Inbox**.
+5. Control the build from the project page: **Pause**, **Resume** or **Stop** at any time. Kiro obeys at its next checkpoint.
+6. Watch progress on the dashboard and answer requests in the **Inbox**:
 
 | Request | What you do |
 | --- | --- |
@@ -47,6 +49,7 @@ Kiro waits at each request until you respond.
 | `mcp.json` | Runs the AIDMP MCP server with `npx` from this repository |
 | `server/` | MCP server (Node.js, stdio) with the `aidmp_*` tools |
 | `skills/aidmp-setup` | Install, start and connect to AIDMP |
+| `skills/aidmp-worker` | Connect to AIDMP and take builds started, paused and stopped from the UI |
 | `skills/aidmp-build` | The SOW-to-delivery workflow with checkpoints |
 | `dev.kiro/INSTRUCTIONS.md` | Power overview for Kiro |
 | `dev.kiro/steering/aidmp-rules.md` | Standing rules: status reporting, checkpoints, secrets, git |
@@ -55,6 +58,7 @@ Kiro waits at each request until you respond.
 
 - **Environment:** `aidmp_setup`, `aidmp_status`, `aidmp_stop`
 - **Projects:** `aidmp_list_projects`, `aidmp_get_project_context`, `aidmp_read_sow`, `aidmp_update_project`
+- **Worker mode (jobs from the UI):** `aidmp_connect`, `aidmp_next_job`, `aidmp_job_checkpoint`, `aidmp_complete_job`
 - **Agents:** `aidmp_register_agent`, `aidmp_start_execution`, `aidmp_log`, `aidmp_finish_execution`
 - **Tasks:** `aidmp_create_tasks`, `aidmp_update_task`
 - **Checkpoints:** `aidmp_request_approval`, `aidmp_wait_for_approval`

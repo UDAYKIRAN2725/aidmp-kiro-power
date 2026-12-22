@@ -7,9 +7,9 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
-import { api } from './api.js';
+import { api, getWorkerId, setWorkerId } from './api.js';
 import { getStatus, startSetup, stopStack } from './setup.js';
-import { registerSpikeTools } from './spike.js';
+import os from 'node:os';
 
 const server = new McpServer({ name: 'aidmp', version: '0.1.0' });
 
@@ -26,8 +26,6 @@ function tool(name, description, shape, handler) {
     }
   });
 }
-
-registerSpikeTools(tool, z); // Phase 0 diagnostics: remove after the feasibility test
 
 const uuid = () => z.string().uuid();
 const TASK_STATUS = z.enum(['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED']);
@@ -51,6 +49,67 @@ tool(
 tool('aidmp_status', 'Check whether AIDMP is running and reachable. Returns ready | starting | failed | not_running, the UI URL, and recent setup logs.', {}, () => getStatus());
 
 tool('aidmp_stop', 'Stop the AIDMP Docker stack. Data is kept.', {}, () => stopStack());
+
+// ───────── Worker mode: take jobs started from the AIDMP UI ─────────
+
+const requireWorker = () => {
+  const id = getWorkerId();
+  if (!id) throw new Error('Not connected to AIDMP yet. Call aidmp_connect first.');
+  return id;
+};
+
+tool(
+  'aidmp_connect',
+  'Register this Kiro session as an AIDMP worker so builds started in the AIDMP UI are sent here. Call once per chat, then loop on aidmp_next_job. If this session had an unfinished job, it is returned in currentJob.',
+  {
+    workspacePath: z.string().min(1).max(500).describe('Absolute path of the folder open in Kiro (where the code will live)'),
+    name: z.string().min(1).max(80).optional().describe('Display name in the AIDMP UI (default: Kiro @ <computer name>)'),
+  },
+  async ({ workspacePath, name }) => {
+    const worker = await api('POST', '/workers/register', { name: name ?? `Kiro @ ${os.hostname()}`, workspacePath, kind: 'kiro-ide' });
+    setWorkerId(worker.id);
+    return {
+      workerId: worker.id,
+      name: worker.name,
+      workspacePath: worker.workspacePath,
+      currentJob: worker.currentJob,
+      next: worker.currentJob ? 'You have an unfinished job: call aidmp_next_job to get it back.' : 'Connected. Call aidmp_next_job to wait for work started in the AIDMP UI.',
+    };
+  },
+);
+
+tool(
+  'aidmp_next_job',
+  'Wait (up to timeoutSec, default 50) for the next job started in the AIDMP UI. Returns {job: null} when nothing arrived: call it again immediately. Returns the job (project, optional user instructions) when work is available, or your unfinished job again (resumed: true).',
+  { timeoutSec: z.number().int().min(1).max(55).optional() },
+  async ({ timeoutSec = 50 }) => {
+    const id = requireWorker();
+    const r = await api('GET', `/workers/${id}/next?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
+    if (!r.job) return { job: null, message: 'No job yet. Call aidmp_next_job again.' };
+    return { ...r, next: 'Build this project following the aidmp-build skill. Call aidmp_job_checkpoint between tasks and aidmp_complete_job at the end.' };
+  },
+);
+
+tool(
+  'aidmp_job_checkpoint',
+  'Check whether to keep working on a job. Call between tasks and before raising approvals. continue = proceed. paused = the user paused the job: do nothing and call again. stop = the user stopped it: wrap up and call aidmp_complete_job with status CANCELLED.',
+  { jobId: uuid(), timeoutSec: z.number().int().min(1).max(55).optional() },
+  async ({ jobId, timeoutSec = 30 }) => {
+    requireWorker();
+    return api('GET', `/jobs/${jobId}/checkpoint?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
+  },
+);
+
+tool(
+  'aidmp_complete_job',
+  'Finish a job: COMPLETED when the work is done, FAILED when it could not be finished, CANCELLED after the user stopped it. Include a short summary (what was built, what is left). Then call aidmp_next_job again.',
+  { jobId: uuid(), status: z.enum(['COMPLETED', 'FAILED', 'CANCELLED']), summary: z.string().max(4000).optional() },
+  async ({ jobId, ...rest }) => {
+    requireWorker();
+    const j = await api('POST', `/jobs/${jobId}/complete`, rest);
+    return { jobId: j.id, status: j.status, next: 'Call aidmp_next_job to wait for the next job.' };
+  },
+);
 
 // ───────── Projects & SOW ─────────
 

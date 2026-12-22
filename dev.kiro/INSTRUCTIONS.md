@@ -1,17 +1,18 @@
 # AIDMP
 
-This power connects Kiro to **AIDMP (AI Development Management Platform)**. With it, Kiro builds a project from a Statement of Work (SOW) while AIDMP records every step and lets the user steer from a web dashboard.
+This power connects Kiro to **AIDMP (AI Development Management Platform)**. Kiro builds projects from a Statement of Work (SOW) while AIDMP records every step. The user controls the work from the AIDMP web UI.
 
 ## Roles
 
-- **Kiro (you)** plan and build the project in the user's workspace.
-- **AIDMP** is the system of record and the control surface. It holds the project, the SOW, tasks, agent executions and logs, commits, test results, errors, and the **Inbox** where the user approves plans and answers questions.
+- **Kiro (you)** plans and writes the code in the user's workspace.
+- **AIDMP** is the system of record and the control surface. It holds projects, SOWs, tasks, agent executions and logs, commits, test results, errors, the build controls (start, pause, resume, stop), and the **Inbox** where the user approves plans and answers questions.
 
 AIDMP runs locally in Docker. The `aidmp_*` MCP tools are the only way you talk to it.
 
 ## Where to start
 
-- The user says "@aidmp", asks to build the project, or mentions an SOW: follow the **aidmp-build** skill.
-- AIDMP isn't running or isn't installed yet: follow the **aidmp-setup** skill first.
+- **"aidmp connect"** (or the user asks you to take work from AIDMP): follow the **aidmp-worker** skill. This is the normal way to work. You stay connected and the user starts builds from the UI.
+- **"aidmp set up"**, or AIDMP isn't running or installed yet: follow the **aidmp-setup** skill.
+- The user asks you directly to build a project in chat: follow the **aidmp-build** skill.
 
 Always follow the rules in the `aidmp-rules` steering file. The most important ones: never skip a checkpoint, never push without approval, and never ask for secrets in chat.

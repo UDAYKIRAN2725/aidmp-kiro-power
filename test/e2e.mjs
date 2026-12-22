@@ -65,7 +65,7 @@ async function call(name, args = {}) {
 console.log(`MCP e2e against ${API}\n`);
 
 const { tools } = await client.listTools();
-check(`lists ${tools.length} tools`, tools.length === 22 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
+check(`lists ${tools.length} tools`, tools.length === 23 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
 
 const status = await call('aidmp_status');
 check('aidmp_status ready', status.data.status === 'ready', status.data);
@@ -150,7 +150,57 @@ check('invalid arguments rejected', badArgs.isError, badArgs);
 const after = await rest('GET', `/projects/${projectId}`);
 check('dashboard reflects progress (1/3 done)', after.taskBreakdown.DONE === 1 && after.status === 'IN_PROGRESS', after.taskBreakdown);
 
+// ───────── Worker mode (jobs started from the UI) ─────────
+console.log('\nWorker mode');
+const early = await call('aidmp_next_job', { timeoutSec: 1 });
+check('next_job before connect → tool error', early.isError && /aidmp_connect/.test(early.text), early.text);
+const conn = await call('aidmp_connect', { workspacePath: '/tmp/e2e-workspace', name: 'E2E Kiro' });
+check('aidmp_connect', !conn.isError && !!conn.data.workerId && conn.data.currentJob === null, conn.data);
+const idle = await call('aidmp_next_job', { timeoutSec: 1 });
+check('next_job with empty queue → job null', idle.data.job === null, idle.data);
+
+const workersList = await rest('GET', '/workers');
+check('UI sees the worker online', workersList.some((w) => w.id === conn.data.workerId && w.online), workersList);
+
+// The user clicks "Start build" in the UI while the agent is already waiting.
+const waitingJob = call('aidmp_next_job', { timeoutSec: 30 });
+await new Promise((r) => setTimeout(r, 500));
+const tStart = Date.now();
+const job = await rest('POST', `/projects/${projectId}/jobs`, { instructions: 'Prefer TypeScript' });
+const got = await waitingJob;
+check('waiting agent receives the job right away', got.data.job?.id === job.id && got.data.job.instructions === 'Prefer TypeScript' && Date.now() - tStart < 6000, got.data);
+check('job carries the project', got.data.job?.project?.id === projectId, got.data);
+
+const c1 = await call('aidmp_job_checkpoint', { jobId: job.id, timeoutSec: 1 });
+check('checkpoint → continue', c1.data.action === 'continue', c1.data);
+await rest('POST', `/jobs/${job.id}/pause`);
+const c2 = await call('aidmp_job_checkpoint', { jobId: job.id, timeoutSec: 1 });
+check('checkpoint after UI pause → paused', c2.data.action === 'paused', c2.data);
+const pausedCall = call('aidmp_job_checkpoint', { jobId: job.id, timeoutSec: 30 });
+await new Promise((r) => setTimeout(r, 500));
+await rest('POST', `/jobs/${job.id}/resume`);
+const c3 = await pausedCall;
+check('paused checkpoint returns continue after UI resume', c3.data.action === 'continue', c3.data);
+const mid = await rest('GET', `/jobs/${job.id}`);
+check('UI shows job RUNNING with this worker', mid.status === 'RUNNING' && mid.worker?.id === conn.data.workerId, mid);
+
+const reconnect = await call('aidmp_connect', { workspacePath: '/tmp/e2e-workspace', name: 'E2E Kiro' });
+check('reconnecting (new chat) returns the unfinished job', reconnect.data.workerId === conn.data.workerId && reconnect.data.currentJob?.id === job.id, reconnect.data);
+const resumedJob = await call('aidmp_next_job', { timeoutSec: 1 });
+check('next_job returns the unfinished job as resumed', resumedJob.data.resumed === true && resumedJob.data.job.id === job.id, resumedJob.data);
+
+await rest('POST', `/jobs/${job.id}/cancel`);
+const c4 = await call('aidmp_job_checkpoint', { jobId: job.id, timeoutSec: 1 });
+check('checkpoint after UI stop → stop', c4.data.action === 'stop', c4.data);
+const comp = await call('aidmp_complete_job', { jobId: job.id, status: 'CANCELLED', summary: 'Stopped by the user after setup' });
+check('aidmp_complete_job(CANCELLED)', comp.data.status === 'CANCELLED', comp.data);
+const compAgain = await call('aidmp_complete_job', { jobId: job.id, status: 'COMPLETED' });
+check('completing twice → tool error', compAgain.isError, compAgain.text);
+const finalJob = await rest('GET', `/jobs/${job.id}`);
+check('UI sees the final status and summary', finalJob.status === 'CANCELLED' && finalJob.summary === 'Stopped by the user after setup', finalJob);
+
 // cleanup
+await rest('DELETE', `/workers/${conn.data.workerId}`);
 await rest('DELETE', `/projects/${projectId}`);
 for (const id of Object.values(ids)) await rest('DELETE', `/agents/${id}`);
 await client.close();
