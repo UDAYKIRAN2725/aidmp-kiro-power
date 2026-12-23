@@ -28,7 +28,7 @@ function tool(name, description, shape, handler) {
 }
 
 const uuid = () => z.string().uuid();
-const TASK_STATUS = z.enum(['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED']);
+const TASK_STATUS = z.enum(['BACKLOG', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'TESTING', 'DONE', 'FAILED', 'SKIPPED']);
 const PRIORITY = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 const PROJECT_STATUS = z.enum(['PLANNING', 'READY', 'IN_PROGRESS', 'TESTING', 'COMPLETED', 'FAILED', 'ON_HOLD']);
 
@@ -93,11 +93,39 @@ tool(
 
 tool(
   'aidmp_job_checkpoint',
-  'Check whether to keep working on a job. Call between tasks and before raising approvals. continue = proceed. paused = the user paused the job: do nothing and call again. stop = the user stopped it: wrap up and call aidmp_complete_job with status CANCELLED.',
+  'Check whether to keep working on a job. Call between tasks and before raising approvals. continue = proceed; the result also carries the current project `settings` and `newNotes` (messages the user wrote in the UI since the last checkpoint: treat them as instructions and acknowledge them with aidmp_add_note). paused = the user paused the job: do nothing and call again. stop = the user stopped it: wrap up and call aidmp_complete_job with status CANCELLED.',
   { jobId: uuid(), timeoutSec: z.number().int().min(1).max(55).optional() },
   async ({ jobId, timeoutSec = 30 }) => {
     requireWorker();
     return api('GET', `/jobs/${jobId}/checkpoint?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
+  },
+);
+
+tool(
+  'aidmp_add_note',
+  'Write a short note the user sees in the AIDMP UI, on a task or on the whole project. Use it to acknowledge a note from the user ("Will use the existing logger"), to record a decision you made on your own, or to say what you changed after a retry.',
+  {
+    projectId: uuid(),
+    body: z.string().min(1).max(4000),
+    taskId: uuid().optional().describe('Set when the note concerns one task'),
+    actorName: z.string().max(80).optional().describe('Defaults to the agent session name'),
+  },
+  async ({ projectId, ...rest }) => {
+    const n = await api('POST', `/projects/${projectId}/notes/agent`, rest);
+    return { noteId: n.id, recorded: true };
+  },
+);
+
+tool(
+  'aidmp_get_notes',
+  'Read the notes between the user and the agent for a project, or for one task. Call it before you start a task the user retried or edited, to see what they asked for. Oldest first.',
+  { projectId: uuid(), taskId: uuid().optional(), limit: z.number().int().min(1).max(100).optional() },
+  async ({ projectId, taskId, limit }) => {
+    const qs = new URLSearchParams();
+    if (taskId) qs.set('taskId', taskId);
+    if (limit) qs.set('limit', String(limit));
+    const notes = await api('GET', `/projects/${projectId}/notes${qs.size ? `?${qs}` : ''}`);
+    return notes.map((n) => ({ from: n.authorType === 'USER' ? 'user' : 'agent', author: n.authorName, task: n.task ? `#${n.task.number} ${n.task.title}` : null, body: n.body, at: n.createdAt }));
   },
 );
 

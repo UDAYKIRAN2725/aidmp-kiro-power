@@ -1,0 +1,27 @@
+{
+    "kiroAgent.trustedCommands": [
+        "Get-Content *",
+        "Select-String *",
+        "Select-Object *",
+        "Get-ChildItem *",
+        "Test-Path *",
+        "Get-Location",
+        "Start-Sleep *",
+        "Write-Output *",
+        "git status",
+        "git diff *",
+        "git log *",
+        "git branch *",
+        "npm run build *",
+        "npm run typecheck *",
+        "npm run test:smoke",
+        "node scripts/smoke-test.mjs",
+        "docker ps *",
+        "docker logs *",
+        "wsl -e sh /mnt/d/Learning/AIDMP-KIRO-POWER/.agents/*",
+        "Add-Content d:\\Learning\\AIDMP-KIRO-POWER\\*",
+        "Invoke-RestMethod http://localhost:4000/*",
+        "npm run dev *",
+        "npm run db:deploy"
+    ]
+}

@@ -19,6 +19,7 @@ Register the agents you need with `aidmp_register_agent` (Planner, Developer, Te
 - If the working tree has uncommitted changes, raise a `DECISION` (stash them, commit them separately, or stop) and wait.
 - Update the default branch (`profile.defaultBranch`, or the repository's default), then create `branchName` from it. If the branch already exists, check it out and continue there.
 - Run the test command once and note any failures that **already exist**. They aren't yours to fix unless the user asks.
+- Follow the project's **settings** from the job (see "Settings and notes" in the aidmp-worker skill): start from `settings.baseBranch` when it is set, retry failing tasks up to `settings.maxFixAttempts` times, apply `settings.guidelines`, and act on `newNotes` at every checkpoint.
 
 ## Step 3: Impact analysis and plan (checkpoint)
 Start an execution for Kiro Planner. Read the code that the request touches: entry points, related modules, existing tests.

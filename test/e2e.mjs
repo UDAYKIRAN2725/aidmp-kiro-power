@@ -65,7 +65,7 @@ async function call(name, args = {}) {
 console.log(`MCP e2e against ${API}\n`);
 
 const { tools } = await client.listTools();
-check(`lists ${tools.length} tools`, tools.length === 24 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
+check(`lists ${tools.length} tools`, tools.length === 26 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
 
 const status = await call('aidmp_status');
 check('aidmp_status ready', status.data.status === 'ready', status.data);
@@ -251,6 +251,43 @@ check('aidmp_complete_job with prUrl', donePr.data.status === 'COMPLETED', doneP
 const ftFinal = await rest('GET', `/jobs/${ft.id}`);
 check('UI sees the pull request link', ftFinal.prUrl === 'https://github.com/example/legacy/pull/12', ftFinal);
 await rest('DELETE', `/projects/${exId}`);
+
+// ───────── Steering from the UI: settings, notes, skip and retry ─────────
+console.log('\nSteering from the UI');
+const sp = await rest('POST', '/projects', { name: `E2E Steering ${Date.now()}`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/steer' });
+await rest('PUT', `/projects/${sp.id}/settings`, { autonomy: 'HANDS_OFF', maxFixAttempts: 4, guidelines: 'Use pnpm' });
+const sj = await rest('POST', `/projects/${sp.id}/jobs`, { type: 'BUGFIX', title: 'Fix crash', instructions: 'App crashes on empty input' });
+const sNext = await call('aidmp_next_job', { timeoutSec: 5 });
+check('next_job carries the settings the user chose', sNext.data.settings?.autonomy === 'HANDS_OFF' && sNext.data.settings.maxFixAttempts === 4 && sNext.data.settings.guidelines === 'Use pnpm' && sNext.data.job.branchName.startsWith('fix/'), sNext.data);
+const stA = await rest('POST', '/tasks', { projectId: sp.id, title: 'Reproduce with a test', status: 'TODO' });
+const stB = await rest('POST', '/tasks', { projectId: sp.id, title: 'Fix the crash', status: 'FAILED' });
+
+await rest('POST', `/projects/${sp.id}/notes`, { body: 'Please keep the fix small' });
+await rest('POST', `/projects/${sp.id}/notes`, { body: 'Retry this, the config is fixed now', taskId: stB.id });
+const steer = await call('aidmp_job_checkpoint', { jobId: sj.id, timeoutSec: 1 });
+check('checkpoint hands the agent the user notes', steer.data.action === 'continue' && steer.data.newNotes?.length === 2 && steer.data.newNotes[1].taskNumber === stB.number, steer.data);
+const steer2 = await call('aidmp_job_checkpoint', { jobId: sj.id, timeoutSec: 1 });
+check('notes arrive only once', steer2.data.newNotes?.length === 0, steer2.data);
+const ack = await call('aidmp_add_note', { projectId: sp.id, body: 'Understood, keeping it small', taskId: stB.id, actorName: 'E2E Kiro' });
+check('aidmp_add_note', ack.data.recorded === true, ack.data);
+const thread = await call('aidmp_get_notes', { projectId: sp.id, taskId: stB.id });
+check('aidmp_get_notes returns the task thread, oldest first', thread.data.length === 2 && thread.data[0].from === 'user' && thread.data[1].from === 'agent', thread.data);
+const uiNotes = await rest('GET', `/projects/${sp.id}/notes`);
+check('UI sees which notes the agent received', uiNotes.filter((n) => n.authorType === 'USER').every((n) => n.deliveredAt), uiNotes);
+
+// The user retries the failed task from the UI; the agent skips a task through the tool.
+await rest('PATCH', `/tasks/${stB.id}`, { status: 'TODO' });
+const skipped = await call('aidmp_update_task', { taskId: stA.id, status: 'SKIPPED' });
+check('aidmp_update_task accepts SKIPPED', skipped.data.status === 'SKIPPED', skipped.data);
+const spDetail = await rest('GET', `/projects/${sp.id}`);
+check('skipped tasks leave the progress count', spDetail.taskCount === 1 && spDetail.taskBreakdown.SKIPPED === 1, spDetail.taskBreakdown);
+
+// Settings changed in the UI reach a running agent at its next checkpoint.
+await rest('PUT', `/projects/${sp.id}/settings`, { autonomy: 'CAUTIOUS' });
+const steer3 = await call('aidmp_job_checkpoint', { jobId: sj.id, timeoutSec: 1 });
+check('changed settings reach the running agent', steer3.data.settings?.autonomy === 'CAUTIOUS' && steer3.data.settings.guidelines === 'Use pnpm', steer3.data.settings);
+await call('aidmp_complete_job', { jobId: sj.id, status: 'COMPLETED', summary: 'Fixed' });
+await rest('DELETE', `/projects/${sp.id}`);
 
 // cleanup
 await rest('DELETE', `/workers/${conn.data.workerId}`);

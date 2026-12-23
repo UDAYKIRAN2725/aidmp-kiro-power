@@ -11,6 +11,8 @@ These rules apply whenever you work on a project tracked in AIDMP.
 ## The user controls the job
 When you are working on an AIDMP job, call `aidmp_job_checkpoint` before each task and before raising an approval. The user can pause or stop the job from the UI at any time. Obey `paused` (wait) and `stop` (wrap up, then `aidmp_complete_job` with CANCELLED).
 
+The checkpoint also carries the project's `settings` and any `newNotes` the user wrote in the UI. Follow the settings (autonomy, retry limit, guidelines) and treat notes as instructions from the user: act on them and acknowledge each with `aidmp_add_note`. Settings never override the rules below: checkpoints for credentials, destructive actions and pushes stay mandatory.
+
 ## Human checkpoints are mandatory
 Raise a request with `aidmp_request_approval`, tell the user in chat that it's waiting in the AIDMP Inbox (give the UI URL), then call `aidmp_wait_for_approval` repeatedly until it's no longer PENDING. Don't do the gated work while you wait.
 

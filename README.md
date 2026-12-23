@@ -41,6 +41,21 @@ You: "@aidmp build the project"
 
 Kiro waits at each request until you respond.
 
+## Steering Kiro from the AIDMP UI
+
+While Kiro works, you control it from the project page, with no typing in Kiro:
+
+- **Pause, Resume, Stop:** Kiro obeys at its next checkpoint, which is between tasks.
+- **Message the agent:** write a note under **Agent work**, or on a single task. Kiro reads it at its next checkpoint and acknowledges it. A note shows "received" once Kiro has it. Notes wait while a job is paused.
+- **Retry and Skip:** on a failed task, click **Retry** to put it back in the queue (write a note first to say what changed), or **Skip** to drop it. Skipped tasks don't count towards progress.
+- **Settings:** the **Settings** button under **Agent work** sets how Kiro works on this project:
+  - *Autonomy:* **Cautious** also asks you to check each finished task. **Standard** asks for the plan, real ambiguity, repeated failures, credentials and pushes. **Hands-off** decides minor choices itself, and still asks for the plan, credentials, destructive actions and pushes.
+  - *Fix attempts* before Kiro asks you (1 to 5).
+  - *Branch prefixes* for features and bug fixes, and an optional *base branch*.
+  - *Guidelines:* standing instructions Kiro follows on every job, for example "use pnpm" or "never touch /legacy".
+
+  Kiro picks up changed settings at its next checkpoint. Pushing to your repository always needs your approval, whatever the settings say.
+
 ## Working on an existing codebase
 
 Use this to add features and fix bugs in a repository that already exists.
@@ -73,6 +88,7 @@ Only one job runs per project at a time. Queue the next one when the current job
 
 - **Environment:** `aidmp_setup`, `aidmp_status`, `aidmp_stop`
 - **Projects:** `aidmp_list_projects`, `aidmp_get_project_context`, `aidmp_read_sow`, `aidmp_update_project`
+- **Steering from the UI:** `aidmp_add_note`, `aidmp_get_notes`
 - **Existing codebases:** `aidmp_save_profile`
 - **Worker mode (jobs from the UI):** `aidmp_connect`, `aidmp_next_job`, `aidmp_job_checkpoint`, `aidmp_complete_job`
 - **Agents:** `aidmp_register_agent`, `aidmp_start_execution`, `aidmp_log`, `aidmp_finish_execution`

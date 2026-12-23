@@ -55,9 +55,9 @@ The project code lives in the user's current Kiro workspace. AIDMP only tracks i
 7. Finish the planner execution, then set the project to IN_PROGRESS.
 
 ## Step 6: Build task by task
-Repeat until no TODO tasks are left.
-1. **Checkpoint** (only when running a job): call `aidmp_job_checkpoint` and obey it, as described in the aidmp-worker skill.
-2. **Pick** the next TODO task whose dependencies are all DONE. Re-read the context if unsure.
+Repeat until no TODO tasks are left. Follow the project's **settings** (see "Settings and notes" in the aidmp-worker skill): the retry limit, the autonomy level and the guidelines.
+1. **Checkpoint** (only when running a job): call `aidmp_job_checkpoint` and obey it, including any `newNotes` from the user.
+2. **Pick** the next TODO task whose dependencies are all DONE. Never start a task that is SKIPPED, and don't start one whose dependency is FAILED or SKIPPED: it is blocked. If everything left is blocked, raise a `DECISION` that names the blocked tasks and asks what to do. If the user retried the task (it has notes), call `aidmp_get_notes` for it first and follow what they wrote.
 3. **Start:**
    - set the task to IN_PROGRESS;
    - start an execution for Kiro Developer with `taskId`;
@@ -77,13 +77,14 @@ Repeat until no TODO tasks are left.
    - run the relevant tests (add them if missing);
    - report the results with `aidmp_report_tests`.
 8. **Failures:**
-   - Fix and re-test, up to 2 attempts, reporting each failure with `aidmp_report_error`.
-   - Still failing: raise a `DECISION` with options such as "Try a different approach", "Skip this task for now" and "Stop and let me look", then follow the answer.
+   - Fix and re-test, up to `settings.maxFixAttempts` attempts, reporting each failure with `aidmp_report_error`.
+   - Still failing: raise a `DECISION` with options such as "Try a different approach", "Skip this task" and "Stop and let me look", then follow the answer. The user can also retry or skip the task from the AIDMP UI.
    - If the task is abandoned, set it to FAILED and finish the execution as FAILED.
 9. **Commit and finish:**
    - commit locally (`feat(#<number>): ...`) and report it with `aidmp_report_git` (type COMMIT, sha, branch, additions and deletions from `git show --shortstat`);
    - set the task to DONE;
-   - finish the executions as COMPLETED.
+   - finish the executions as COMPLETED;
+   - **Cautious autonomy only:** raise a `DECISION` titled "Task #<number> done" with the options "Looks good, continue" and "I want changes", summarising what changed. Wait. On "I want changes", read `response` and rework the task.
 
 ## Step 7: Finish the project
 1. Set the project to TESTING. Run the full test suite and report it.
