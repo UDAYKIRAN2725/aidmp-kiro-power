@@ -33,13 +33,26 @@ You: "@aidmp build the project"
 
 | Request | What you do |
 | --- | --- |
-| Plan approval | Approve the task plan, or reject it with feedback |
+| Plan approval | Edit the proposed tasks (rename, reorder, remove, add, change dependencies), then approve. AIDMP creates exactly the tasks you approved. Or reject with feedback. |
 | Decision | Pick an option, or give instructions |
 | Question | Type an answer |
 | Access request | Add the named keys to the project's `.env`, then click **Done**. Never paste secrets into AIDMP. |
 | Push approval | Approve before Kiro pushes to your repository |
 
 Kiro waits at each request until you respond.
+
+## Working on an existing codebase
+
+Use this to add features and fix bugs in a repository that already exists.
+
+1. In the AIDMP UI, create a project and choose **Existing codebase**. Enter the Git repository URL.
+2. In Kiro, open the folder for the code and type **"aidmp connect"** (same as above).
+3. On the project page, under **Agent work**, click **Analyze repo**. Kiro reads the code and saves a **project profile**: stack, structure, conventions, and how to build and test. Correct the profile in the UI if anything is wrong.
+4. Click **New feature** or **Report bug**, and give a title and a description. Each one gets its own branch, for example `feature/export-to-csv-1a2b3c`.
+5. Kiro writes an **impact analysis and a plan** and waits for your approval in the **Inbox**. You can edit the plan before you approve.
+6. Kiro implements the tasks, runs the project's tests, and then asks for **push approval**. After you approve, it pushes the branch. The project page shows an **Open pull request** link, or the pull request itself when Kiro opened one with the GitHub CLI.
+
+Only one job runs per project at a time. Queue the next one when the current job finishes.
 
 ## What's inside
 
@@ -49,7 +62,9 @@ Kiro waits at each request until you respond.
 | `mcp.json` | Runs the AIDMP MCP server with `npx` from this repository |
 | `server/` | MCP server (Node.js, stdio) with the `aidmp_*` tools |
 | `skills/aidmp-setup` | Install, start and connect to AIDMP |
-| `skills/aidmp-worker` | Connect to AIDMP and take builds started, paused and stopped from the UI |
+| `skills/aidmp-worker` | Connect to AIDMP and take work started, paused and stopped from the UI |
+| `skills/aidmp-analyze` | Read an existing repository and save a project profile |
+| `skills/aidmp-feature` | Add a feature or fix a bug on its own branch: impact analysis, plan, tests, ask before pushing |
 | `skills/aidmp-build` | The SOW-to-delivery workflow with checkpoints |
 | `dev.kiro/INSTRUCTIONS.md` | Power overview for Kiro |
 | `dev.kiro/steering/aidmp-rules.md` | Standing rules: status reporting, checkpoints, secrets, git |
@@ -58,6 +73,7 @@ Kiro waits at each request until you respond.
 
 - **Environment:** `aidmp_setup`, `aidmp_status`, `aidmp_stop`
 - **Projects:** `aidmp_list_projects`, `aidmp_get_project_context`, `aidmp_read_sow`, `aidmp_update_project`
+- **Existing codebases:** `aidmp_save_profile`
 - **Worker mode (jobs from the UI):** `aidmp_connect`, `aidmp_next_job`, `aidmp_job_checkpoint`, `aidmp_complete_job`
 - **Agents:** `aidmp_register_agent`, `aidmp_start_execution`, `aidmp_log`, `aidmp_finish_execution`
 - **Tasks:** `aidmp_create_tasks`, `aidmp_update_task`

@@ -65,7 +65,7 @@ async function call(name, args = {}) {
 console.log(`MCP e2e against ${API}\n`);
 
 const { tools } = await client.listTools();
-check(`lists ${tools.length} tools`, tools.length === 23 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
+check(`lists ${tools.length} tools`, tools.length === 24 && tools.every((t) => t.name.startsWith('aidmp_') && t.inputSchema?.type === 'object'), tools.map((t) => t.name));
 
 const status = await call('aidmp_status');
 check('aidmp_status ready', status.data.status === 'ready', status.data);
@@ -198,6 +198,59 @@ const compAgain = await call('aidmp_complete_job', { jobId: job.id, status: 'COM
 check('completing twice → tool error', compAgain.isError, compAgain.text);
 const finalJob = await rest('GET', `/jobs/${job.id}`);
 check('UI sees the final status and summary', finalJob.status === 'CANCELLED' && finalJob.summary === 'Stopped by the user after setup', finalJob);
+
+// ───────── Existing codebase: analyse, feature, editable plan ─────────
+console.log('\nExisting codebase');
+const exForm = await rest('POST', '/projects', { name: `E2E Existing ${Date.now()}`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/legacy' });
+check('user created an existing-codebase project', exForm?.kind === 'EXISTING', exForm);
+const exId = exForm.id;
+
+const an = await rest('POST', `/projects/${exId}/jobs`, { type: 'ANALYZE_REPO', instructions: 'Focus on the API layer' });
+const anJob = await call('aidmp_next_job', { timeoutSec: 5 });
+check('agent receives the analysis job', anJob.data.job?.id === an.id && anJob.data.job.type === 'ANALYZE_REPO' && /aidmp-analyze/.test(anJob.data.next), anJob.data);
+const saved = await call('aidmp_save_profile', { projectId: exId, summary: 'Express API with a React front end', techStack: 'TypeScript, Express, React', testCommand: 'npm test', defaultBranch: 'main', jobId: an.id });
+check('aidmp_save_profile', saved.data.saved === true, saved.data);
+await call('aidmp_complete_job', { jobId: an.id, status: 'COMPLETED', summary: 'Profile saved' });
+const exDetail = await rest('GET', `/projects/${exId}`);
+check('UI sees the profile', exDetail.profile?.testCommand === 'npm test' && exDetail.profile.analyzedByJobId === an.id, exDetail.profile);
+
+const ft = await rest('POST', `/projects/${exId}/jobs`, { type: 'FEATURE', title: 'Export to CSV', instructions: 'Users can download their data as CSV' });
+const ftJob = await call('aidmp_next_job', { timeoutSec: 5 });
+check('agent receives the feature job with a branch', ftJob.data.job?.type === 'FEATURE' && ftJob.data.job.branchName === ft.branchName && /aidmp-feature/.test(ftJob.data.next) && ftJob.data.job.title === 'Export to CSV', ftJob.data);
+const fctx = await call('aidmp_get_project_context', { projectId: exId });
+check('context gives the agent the profile', fctx.data.profile?.techStack === 'TypeScript, Express, React' && fctx.data.project.kind === 'EXISTING', fctx.data.profile);
+
+const badPlanTool = await call('aidmp_request_approval', { projectId: exId, type: 'DECISION', title: 'x', plan: [{ key: 'a', title: 'A' }] });
+check('plan on a non-plan approval → tool error', badPlanTool.isError, badPlanTool.text);
+const planReq = await call('aidmp_request_approval', {
+  projectId: exId,
+  type: 'PLAN_APPROVAL',
+  title: 'Plan: Export to CSV',
+  description: '**Impact**: reports module',
+  plan: [
+    { key: 'endpoint', title: 'Add /export endpoint', priority: 'HIGH', acceptanceCriteria: '- returns CSV' },
+    { key: 'button', title: 'Add export button', dependsOnKeys: ['endpoint'] },
+    { key: 'docs', title: 'Update docs' },
+  ],
+});
+check('plan approval raised with structured tasks', !!planReq.data.approvalId, planReq.data);
+const planWait = call('aidmp_wait_for_approval', { approvalId: planReq.data.approvalId, timeoutSec: 30 });
+await new Promise((r) => setTimeout(r, 500));
+// The user edits the plan in the Inbox: drops "docs" and renames the endpoint task.
+await rest('POST', `/approvals/${planReq.data.approvalId}/respond`, {
+  status: 'APPROVED',
+  payload: { tasks: [{ key: 'endpoint', title: 'Add GET /export.csv endpoint', priority: 'HIGH' }, { key: 'button', title: 'Add export button', dependsOnKeys: ['endpoint'] }] },
+});
+const planDone = await planWait;
+check('wait returns the tasks AIDMP created from the edited plan', planDone.data.status === 'APPROVED' && planDone.data.tasksCreated?.length === 2 && /Do not create them again/.test(planDone.data.next), planDone.data);
+const exTasks = await rest('GET', `/tasks?projectId=${exId}`);
+check('the edited plan became the real tasks', exTasks.length === 2 && exTasks.some((t) => t.title === 'Add GET /export.csv endpoint') && !exTasks.some((t) => t.title === 'Update docs'), exTasks.map((t) => t.title));
+
+const donePr = await call('aidmp_complete_job', { jobId: ft.id, status: 'COMPLETED', summary: 'Added CSV export', prUrl: 'https://github.com/example/legacy/pull/12' });
+check('aidmp_complete_job with prUrl', donePr.data.status === 'COMPLETED', donePr.data);
+const ftFinal = await rest('GET', `/jobs/${ft.id}`);
+check('UI sees the pull request link', ftFinal.prUrl === 'https://github.com/example/legacy/pull/12', ftFinal);
+await rest('DELETE', `/projects/${exId}`);
 
 // cleanup
 await rest('DELETE', `/workers/${conn.data.workerId}`);

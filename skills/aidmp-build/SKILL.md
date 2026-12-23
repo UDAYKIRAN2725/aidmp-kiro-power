@@ -49,9 +49,9 @@ The project code lives in the user's current Kiro workspace. AIDMP only tracks i
 
    Order tasks so foundations come first: setup, data model, then features, then tests and docs. Aim for tasks of roughly 30–120 minutes of work.
 5. If the SOW leaves important choices open (stack, hosting, auth provider and so on), raise a `DECISION` or `QUESTION` for them before finalising the plan.
-6. Raise a `PLAN_APPROVAL`. Its description is a readable Markdown list of the tasks, including dependencies and the assumptions you made. Wait for the response.
-   - **REJECTED or with feedback:** revise the plan and raise a new `PLAN_APPROVAL`.
-   - **APPROVED:** call `aidmp_create_tasks` with status TODO and the Kiro Developer agent as `assigneeId`.
+6. Raise a `PLAN_APPROVAL` with `aidmp_request_approval`, passing the tasks in the **`plan`** parameter. The `description` is a short Markdown summary of the plan and the assumptions you made. Wait for the response.
+   - **REJECTED or with feedback in `response`:** revise the plan and raise a new `PLAN_APPROVAL`.
+   - **APPROVED:** the user may have edited the plan (renamed, reordered, removed or added tasks). **AIDMP has already created the approved tasks itself**, and `tasksCreated` in the wait result lists them. Do NOT call `aidmp_create_tasks`. Call `aidmp_get_project_context` to read the final tasks, which may differ from your proposal, and work from those.
 7. Finish the planner execution, then set the project to IN_PROGRESS.
 
 ## Step 6: Build task by task

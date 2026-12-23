@@ -23,14 +23,21 @@ Call `aidmp_next_job`.
 - **`resumed` is true:** this is unfinished work from an earlier chat. Call `aidmp_get_project_context` to see where it stands, then continue it in step 3 without redoing finished tasks.
 
 ## Step 3: Do the job
-For a `BUILD_PROJECT` job, follow the **aidmp-build** skill for `job.project.id`.
-- The project is already chosen. Skip its project-picking step.
-- Treat `job.instructions`, when present, as extra guidance from the user.
+Pick the skill by `job.type`, and use `job.project.id`:
+
+| `job.type` | Skill |
+| --- | --- |
+| `BUILD_PROJECT` | **aidmp-build**: build a new product from its SOW |
+| `ANALYZE_REPO` | **aidmp-analyze**: read an existing repository and save its profile |
+| `FEATURE` or `BUGFIX` | **aidmp-feature**: work on `job.branchName` in an existing repository |
+
+- The project is already chosen. Skip any project-picking step.
+- Treat `job.instructions` as extra guidance (build and analysis jobs) or as the description of the request (feature and bugfix jobs, together with `job.title`).
 - **Call `aidmp_job_checkpoint` with the job id before you start each task, and before you raise an approval.** Obey the result:
   - `continue`: go on.
   - `paused`: do nothing else and call `aidmp_job_checkpoint` again. Repeat until it returns something else.
   - `stop`: stop working. Finish any open executions, leave the code as it is, and call `aidmp_complete_job` with status `CANCELLED` and a short summary of what was done.
-- At the end, call `aidmp_complete_job`: `COMPLETED` when the whole plan is done, `FAILED` if the job couldn't be finished. The summary says what was built and what is left.
+- At the end, call `aidmp_complete_job`: `COMPLETED` when the work is done, `FAILED` if the job couldn't be finished. The summary says what was done and what is left. For a pull request you opened, include `prUrl`.
 
 ## Step 4: Wait for the next job
 Go back to step 2.

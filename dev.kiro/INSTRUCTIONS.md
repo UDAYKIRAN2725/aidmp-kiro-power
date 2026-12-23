@@ -15,4 +15,12 @@ AIDMP runs locally in Docker. The `aidmp_*` MCP tools are the only way you talk 
 - **"aidmp set up"**, or AIDMP isn't running or installed yet: follow the **aidmp-setup** skill.
 - The user asks you directly to build a project in chat: follow the **aidmp-build** skill.
 
+Job types the user can start from the UI, and the skill for each:
+
+| Job | Skill |
+| --- | --- |
+| Build a new product from an SOW | **aidmp-build** |
+| Analyze an existing repository | **aidmp-analyze** |
+| Add a feature or fix a bug on its own branch | **aidmp-feature** |
+
 Always follow the rules in the `aidmp-rules` steering file. The most important ones: never skip a checkpoint, never push without approval, and never ask for secrets in chat.

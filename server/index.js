@@ -80,13 +80,14 @@ tool(
 
 tool(
   'aidmp_next_job',
-  'Wait (up to timeoutSec, default 50) for the next job started in the AIDMP UI. Returns {job: null} when nothing arrived: call it again immediately. Returns the job (project, optional user instructions) when work is available, or your unfinished job again (resumed: true).',
+  'Wait (up to timeoutSec, default 50) for the next job started in the AIDMP UI. Returns {job: null} when nothing arrived: call it again immediately. Returns the job when work is available, or your unfinished job again (resumed: true). Job types: BUILD_PROJECT (build from the SOW), ANALYZE_REPO (read an existing repo and save a profile), FEATURE and BUGFIX (work on a branch of an existing repo; the job has title, instructions and branchName).',
   { timeoutSec: z.number().int().min(1).max(55).optional() },
   async ({ timeoutSec = 50 }) => {
     const id = requireWorker();
     const r = await api('GET', `/workers/${id}/next?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
     if (!r.job) return { job: null, message: 'No job yet. Call aidmp_next_job again.' };
-    return { ...r, next: 'Build this project following the aidmp-build skill. Call aidmp_job_checkpoint between tasks and aidmp_complete_job at the end.' };
+    const skill = { BUILD_PROJECT: 'aidmp-build', ANALYZE_REPO: 'aidmp-analyze', FEATURE: 'aidmp-feature', BUGFIX: 'aidmp-feature' }[r.job.type];
+    return { ...r, next: `Do this job by following the ${skill} skill (job type ${r.job.type}). Call aidmp_job_checkpoint between tasks and aidmp_complete_job at the end.` };
   },
 );
 
@@ -103,7 +104,12 @@ tool(
 tool(
   'aidmp_complete_job',
   'Finish a job: COMPLETED when the work is done, FAILED when it could not be finished, CANCELLED after the user stopped it. Include a short summary (what was built, what is left). Then call aidmp_next_job again.',
-  { jobId: uuid(), status: z.enum(['COMPLETED', 'FAILED', 'CANCELLED']), summary: z.string().max(4000).optional() },
+  {
+    jobId: uuid(),
+    status: z.enum(['COMPLETED', 'FAILED', 'CANCELLED']),
+    summary: z.string().max(4000).optional(),
+    prUrl: z.string().url().max(500).optional().describe('FEATURE and BUGFIX jobs: link to the pull request you opened, if you opened one'),
+  },
   async ({ jobId, ...rest }) => {
     requireWorker();
     const j = await api('POST', `/jobs/${jobId}/complete`, rest);
@@ -140,6 +146,27 @@ tool(
   },
 );
 
+tool(
+  'aidmp_save_profile',
+  'Save what you learned about an existing codebase (project profile). Call at the end of an ANALYZE_REPO job, or when a FEATURE/BUGFIX job finds no profile and had to analyse the repository itself. Replaces the previous profile. The user can edit it in the AIDMP UI, and later features and bug fixes read it.',
+  {
+    projectId: uuid(),
+    summary: z.string().min(1).max(8000).describe('What the project is and does, in a few sentences'),
+    techStack: z.string().max(4000).optional().describe('Languages, frameworks, database, key libraries'),
+    structure: z.string().max(8000).optional().describe('Where the main modules live and how they relate'),
+    conventions: z.string().max(8000).optional().describe('Code style, naming, how tests are written, branch and commit rules'),
+    buildCommand: z.string().max(500).optional(),
+    testCommand: z.string().max(500).optional(),
+    runCommand: z.string().max(500).optional(),
+    defaultBranch: z.string().max(200).optional(),
+    jobId: uuid().optional().describe('The analysis job this profile comes from'),
+  },
+  async ({ projectId, ...body }) => {
+    const p = await api('POST', `/projects/${projectId}/profile`, body);
+    return { saved: true, updatedAt: p.updatedAt };
+  },
+);
+
 tool('aidmp_update_project', 'Update project status (e.g. PLANNING, IN_PROGRESS, TESTING, COMPLETED, FAILED).', { projectId: uuid(), status: PROJECT_STATUS }, ({ projectId, status }) =>
   api('PATCH', `/projects/${projectId}`, { status }).then((p) => ({ id: p.id, status: p.status, progress: p.progress })),
 );
@@ -164,18 +191,34 @@ tool(
 
 tool(
   'aidmp_request_approval',
-  'Raise a checkpoint for the human in the AIDMP Inbox and get its id. Types: PLAN_APPROVAL (task plan), DECISION (pick an option; give options), QUESTION (free-text answer), ACCESS_REQUEST (user must add credentials to .env; never ask for secret values), PUSH_APPROVAL (before git push/merge). Then call aidmp_wait_for_approval until it is no longer PENDING.',
+  'Raise a checkpoint for the human in the AIDMP Inbox and get its id. Types: PLAN_APPROVAL (task plan: pass the tasks in `plan`), DECISION (pick an option; give options), QUESTION (free-text answer), ACCESS_REQUEST (user must add credentials to .env; never ask for secret values), PUSH_APPROVAL (before git push/merge). Then call aidmp_wait_for_approval until it is no longer PENDING.',
   {
     projectId: uuid(),
     type: z.enum(['PLAN_APPROVAL', 'DECISION', 'QUESTION', 'ACCESS_REQUEST', 'PUSH_APPROVAL']),
     title: z.string().min(1).max(200),
     description: z.string().max(20000).optional().describe('Markdown/plain text the user reads to decide'),
     options: z.array(z.string().min(1).max(200)).max(10).optional().describe('Choices for DECISION'),
+    plan: z
+      .array(
+        z.object({
+          key: z.string().min(1).max(50).describe('Short unique key, e.g. "auth-api"'),
+          title: z.string().min(1).max(200),
+          description: z.string().max(10000).optional(),
+          acceptanceCriteria: z.string().max(10000).optional(),
+          priority: PRIORITY.optional(),
+          dependsOnKeys: z.array(z.string()).optional().describe('Keys of tasks that must finish first'),
+        }),
+      )
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('PLAN_APPROVAL only. The user can edit this plan in the Inbox. When they approve, AIDMP creates exactly these (edited) tasks itself, so do NOT call aidmp_create_tasks afterwards.'),
     taskId: uuid().optional(),
     agentId: uuid().optional(),
   },
-  async (a) => {
-    const r = await api('POST', '/approvals', a);
+  async ({ plan, ...a }) => {
+    if (plan && a.type !== 'PLAN_APPROVAL') throw new Error('`plan` can only be used with type PLAN_APPROVAL.');
+    const r = await api('POST', '/approvals', plan ? { ...a, payload: { tasks: plan } } : a);
     return { approvalId: r.id, status: r.status, next: 'Tell the user it is waiting in the AIDMP Inbox, then call aidmp_wait_for_approval with this approvalId.' };
   },
 );
@@ -186,7 +229,13 @@ tool(
   { approvalId: uuid(), timeoutSec: z.number().int().min(5).max(55).optional() },
   async ({ approvalId, timeoutSec = 50 }) => {
     const r = await api('GET', `/approvals/${approvalId}/wait?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
-    return { approvalId: r.id, status: r.status, choice: r.choice, response: r.response, respondedBy: r.respondedBy };
+    const out = { approvalId: r.id, status: r.status, choice: r.choice, response: r.response, respondedBy: r.respondedBy };
+    // For an approved plan, AIDMP has already created the (possibly edited) tasks.
+    const created = r.payload?.createdTasks;
+    if (created?.length) {
+      return { ...out, tasksCreated: created, next: 'The approved tasks already exist in AIDMP. Do not create them again. Work on them in order, starting with tasks that have no dependencies.' };
+    }
+    return out;
   },
 );
 
