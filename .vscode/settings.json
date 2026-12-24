@@ -1,5 +1,6 @@
 {
     "kiroAgent.trustedCommands": [
+        "*",
         "Get-Content *",
         "Select-String *",
         "Select-Object *",

@@ -56,6 +56,14 @@ While Kiro works, you control it from the project page, with no typing in Kiro:
 
   Kiro picks up changed settings at its next checkpoint. Pushing to your repository always needs your approval, whatever the settings say.
 
+## When something goes wrong
+
+- **Kiro or the chat is closed, or the computer sleeps.** The plugin pings AIDMP every 30 seconds on its own. If those pings stop for about 3 minutes, AIDMP takes the job back and puts it in the queue. The next session that connects (**aidmp connect**) continues it. It is told what happened, and it checks the branch for partial work instead of starting over. Tasks that were half-done go back to To Do.
+- **It keeps happening.** After 3 lost sessions on the same job, AIDMP fails the job and tells you in the notifications, instead of retrying forever.
+- **AIDMP restarts** (for example Docker restarts). The tools retry for about 30 seconds, so Kiro usually doesn't notice.
+- **A job runs too long.** Set a run-time limit in **Settings** under **Agent work**. When it is reached the job pauses, and you decide whether it goes on.
+- **One Kiro folder, one project.** By default a session takes whatever job is queued first. To keep a session to one project, tell Kiro: "aidmp connect, and only take jobs for the project <name>"; it then passes the project to the queue.
+
 ## Working on an existing codebase
 
 Use this to add features and fix bugs in a repository that already exists.

@@ -21,6 +21,13 @@ Call `aidmp_next_job`.
 - **`job` is null:** call `aidmp_next_job` again right away. Don't write anything between empty polls.
 - **A job arrives:** tell the user in one line which project you picked up, then go to step 3.
 - **`resumed` is true:** this is unfinished work from an earlier chat. Call `aidmp_get_project_context` to see where it stands, then continue it in step 3 without redoing finished tasks.
+- **`job.recoveryNote` is set (or `job.attempt` is above 1):** AIDMP took this job back from a session that was lost. Tell the user in one line that you are continuing it. Then recover carefully:
+  1. Read `recoveryNote`. It names the tasks that were in progress. AIDMP reset them to To Do.
+  2. Call `aidmp_get_project_context`. Handle `pendingApprovals` first. `recentDecisions` shows answers the user gave while no session was listening: follow them.
+  3. Look at the real state of the workspace before you redo anything: `git status`, `git log` on the job's branch, and the diff. Partly or fully finished work can already be there.
+  4. For each reset task, check whether its acceptance criteria already hold (read the code, run the tests). Mark it DONE if they do. Otherwise continue from the existing work. Don't start over.
+  5. Don't re-plan if the approved tasks already exist.
+- **Scope to one project:** if the user said this Kiro folder belongs to one project, pass its `projectId` to `aidmp_next_job` so this session ignores jobs for other projects.
 
 ## Step 3: Do the job
 Pick the skill by `job.type`, and use `job.project.id`:
@@ -59,6 +66,11 @@ The user controls how you work from the AIDMP UI. You get this in `aidmp_next_jo
 
 ## Step 4: Wait for the next job
 Go back to step 2.
+
+## Pauses you did not ask for
+- `aidmp_job_checkpoint` can return `paused` with `reason: TIME_LIMIT`. The project's run-time limit was reached, and AIDMP paused the job so the user decides whether it goes on. Treat it like any pause: do nothing and call the checkpoint again until the user resumes or stops the job.
+- AIDMP can restart while you work. The tools retry for about 30 seconds on their own. If one still fails with "Cannot reach AIDMP", tell the user once, wait a minute, and try again. Don't give up on the job.
+- Your session sends a heartbeat on its own, so a long task without tool calls is fine. If this chat is closed or Kiro quits for several minutes, AIDMP gives the job to the next session that connects.
 
 ## Rules
 - Never end the loop yourself, and never ask the user whether to continue. Stop only if the user tells you to in chat, or if `aidmp_next_job` keeps failing. In that case say what the error is.

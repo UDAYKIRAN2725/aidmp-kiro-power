@@ -8,6 +8,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { api, getWorkerId, setWorkerId } from './api.js';
+import { heartbeatSec, startHeartbeat } from './heartbeat.js';
 import { getStatus, startSetup, stopStack } from './setup.js';
 import os from 'node:os';
 
@@ -66,8 +67,11 @@ tool(
     name: z.string().min(1).max(80).optional().describe('Display name in the AIDMP UI (default: Kiro @ <computer name>)'),
   },
   async ({ workspacePath, name }) => {
-    const worker = await api('POST', '/workers/register', { name: name ?? `Kiro @ ${os.hostname()}`, workspacePath, kind: 'kiro-ide' });
+    const registration = { name: name ?? `Kiro @ ${os.hostname()}`, workspacePath, kind: 'kiro-ide' };
+    const worker = await api('POST', '/workers/register', { ...registration, heartbeatSec: heartbeatSec() });
     setWorkerId(worker.id);
+    // From now on AIDMP hears from this session every few seconds, even while the model is busy.
+    startHeartbeat(registration);
     return {
       workerId: worker.id,
       name: worker.name,
@@ -81,10 +85,15 @@ tool(
 tool(
   'aidmp_next_job',
   'Wait (up to timeoutSec, default 50) for the next job started in the AIDMP UI. Returns {job: null} when nothing arrived: call it again immediately. Returns the job when work is available, or your unfinished job again (resumed: true). Job types: BUILD_PROJECT (build from the SOW), ANALYZE_REPO (read an existing repo and save a profile), FEATURE and BUGFIX (work on a branch of an existing repo; the job has title, instructions and branchName).',
-  { timeoutSec: z.number().int().min(1).max(55).optional() },
-  async ({ timeoutSec = 50 }) => {
+  {
+    timeoutSec: z.number().int().min(1).max(55).optional(),
+    projectId: uuid().optional().describe('Only take jobs for this project. Use it when the user said this Kiro folder belongs to one project.'),
+  },
+  async ({ timeoutSec = 50, projectId }) => {
     const id = requireWorker();
-    const r = await api('GET', `/workers/${id}/next?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
+    const qs = `timeoutSec=${timeoutSec}${projectId ? `&projectId=${projectId}` : ''}`;
+    // Retries cover AIDMP restarting: a long-poll is safe to repeat, and the model never sees the blip.
+    const r = await api('GET', `/workers/${id}/next?${qs}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000, retries: 6 });
     if (!r.job) return { job: null, message: 'No job yet. Call aidmp_next_job again.' };
     const skill = { BUILD_PROJECT: 'aidmp-build', ANALYZE_REPO: 'aidmp-analyze', FEATURE: 'aidmp-feature', BUGFIX: 'aidmp-feature' }[r.job.type];
     return { ...r, next: `Do this job by following the ${skill} skill (job type ${r.job.type}). Call aidmp_job_checkpoint between tasks and aidmp_complete_job at the end.` };
@@ -97,7 +106,7 @@ tool(
   { jobId: uuid(), timeoutSec: z.number().int().min(1).max(55).optional() },
   async ({ jobId, timeoutSec = 30 }) => {
     requireWorker();
-    return api('GET', `/jobs/${jobId}/checkpoint?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
+    return api('GET', `/jobs/${jobId}/checkpoint?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000, retries: 6 });
   },
 );
 
@@ -256,7 +265,7 @@ tool(
   'Wait (up to timeoutSec, default 50) for the human to respond to an approval request. Returns the status (PENDING = still waiting: call again), plus choice/response. Keep calling while PENDING; do not continue the gated work until it is APPROVED or ANSWERED.',
   { approvalId: uuid(), timeoutSec: z.number().int().min(5).max(55).optional() },
   async ({ approvalId, timeoutSec = 50 }) => {
-    const r = await api('GET', `/approvals/${approvalId}/wait?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000 });
+    const r = await api('GET', `/approvals/${approvalId}/wait?timeoutSec=${timeoutSec}`, undefined, { timeoutMs: (timeoutSec + 15) * 1000, retries: 6 });
     const out = { approvalId: r.id, status: r.status, choice: r.choice, response: r.response, respondedBy: r.respondedBy };
     // For an approved plan, AIDMP has already created the (possibly edited) tasks.
     const created = r.payload?.createdTasks;

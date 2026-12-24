@@ -49,7 +49,7 @@ const client = new Client({ name: 'aidmp-e2e', version: '0.0.1' });
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: [path.resolve('server/index.js')],
-  env: { ...process.env, AIDMP_HOME: home, AIDMP_API_URL: API, AIDMP_TOKEN: TOKEN },
+  env: { ...process.env, AIDMP_HOME: home, AIDMP_API_URL: API, AIDMP_TOKEN: TOKEN, AIDMP_HEARTBEAT_SEC: '1' },
   stderr: 'ignore',
 });
 await client.connect(transport);
@@ -158,6 +158,13 @@ const conn = await call('aidmp_connect', { workspacePath: '/tmp/e2e-workspace', 
 check('aidmp_connect', !conn.isError && !!conn.data.workerId && conn.data.currentJob === null, conn.data);
 const idle = await call('aidmp_next_job', { timeoutSec: 1 });
 check('next_job with empty queue → job null', idle.data.job === null, idle.data);
+
+// The MCP server pings AIDMP on its own, so a session that is busy thinking still counts as alive.
+const seenAt = async () => new Date((await rest('GET', '/workers')).find((w) => w.id === conn.data.workerId).lastSeenAt).getTime();
+const seen1 = await seenAt();
+await new Promise((r) => setTimeout(r, 3500));
+const seen2 = await seenAt();
+check('the session keeps checking in on its own (heartbeat)', seen2 - seen1 >= 2000, { seen1, seen2 });
 
 const workersList = await rest('GET', '/workers');
 check('UI sees the worker online', workersList.some((w) => w.id === conn.data.workerId && w.online), workersList);

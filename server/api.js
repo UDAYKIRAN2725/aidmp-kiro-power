@@ -8,7 +8,6 @@ export class AidmpError extends Error {
   }
 }
 
-/** Minimal REST client for the AIDMP API. Reads URL and token from config on every call (setup may change them). */
 let workerId = null;
 /** After aidmp_connect, every request carries the worker id so AIDMP can show this session as online. */
 export const setWorkerId = (id) => {
@@ -16,7 +15,10 @@ export const setWorkerId = (id) => {
 };
 export const getWorkerId = () => workerId;
 
-export async function api(method, path, body, { timeoutMs = 30_000 } = {}) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** One attempt. Reads URL and token from config on every call (setup may change them). */
+async function request(method, path, body, timeoutMs) {
   const { apiUrl, token } = loadConfig();
   const headers = { Accept: 'application/json' };
   if (workerId) headers['X-AIDMP-Worker'] = workerId;
@@ -42,6 +44,24 @@ export async function api(method, path, body, { timeoutMs = 30_000 } = {}) {
     throw new AidmpError(res.status, `${e?.message ?? `HTTP ${res.status}`}${detail ? ` (${detail})` : ''}`, e?.details);
   }
   return json?.data;
+}
+
+/**
+ * Minimal REST client for the AIDMP API.
+ *
+ * `retries` re-tries when AIDMP cannot be reached at all (it is restarting, or the computer just woke up), waiting
+ * `retryDelayMs` between attempts. Only opt in for calls that are safe to repeat (reads and long-polls). An answer from
+ * AIDMP, even an error, is never retried.
+ */
+export async function api(method, path, body, { timeoutMs = 30_000, retries = 0, retryDelayMs = 5_000 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request(method, path, body, timeoutMs);
+    } catch (err) {
+      if (!(err instanceof AidmpError) || err.status !== 0 || attempt >= retries) throw err;
+      await sleep(retryDelayMs);
+    }
+  }
 }
 
 export async function isHealthy() {

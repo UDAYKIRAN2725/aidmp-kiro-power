@@ -21,6 +21,8 @@ Register the agents you need with `aidmp_register_agent` (Planner, Developer, Te
 - Run the test command once and note any failures that **already exist**. They aren't yours to fix unless the user asks.
 - Follow the project's **settings** from the job (see "Settings and notes" in the aidmp-worker skill): start from `settings.baseBranch` when it is set, retry failing tasks up to `settings.maxFixAttempts` times, apply `settings.guidelines`, and act on `newNotes` at every checkpoint.
 
+**Recovered job** (`recoveryNote` is set): the branch and the approved tasks may already exist. Follow the recovery steps in the aidmp-worker skill, and skip steps 3 and 4's planning if the approved tasks exist. Continue the remaining tasks from the existing work on the branch.
+
 ## Step 3: Impact analysis and plan (checkpoint)
 Start an execution for Kiro Planner. Read the code that the request touches: entry points, related modules, existing tests.
 
