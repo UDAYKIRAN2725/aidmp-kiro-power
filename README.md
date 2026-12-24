@@ -56,6 +56,45 @@ While Kiro works, you control it from the project page, with no typing in Kiro:
 
   Kiro picks up changed settings at its next checkpoint. Pushing to your repository always needs your approval, whatever the settings say.
 
+## Several projects at once
+
+Different projects run side by side, one job per project at a time. Open Kiro in each project's folder and send **aidmp connect** in each.
+
+- **Pin a session to a project** so it never takes another project's job: tell Kiro "aidmp connect, only for the project <name>", or choose the project for the session on the **Work queue** page in AIDMP.
+- **Work queue page:** shows every session (online, idle or working, pinned project), the jobs running now, and the queue in pickup order. Use **Run next** to move a waiting job to the front.
+- Two agents on the *same* project at the same time are not supported: they would edit the same branch.
+
+## The runner: no open Kiro window
+
+The runner starts a Kiro CLI session for each queued job, so work can happen without a Kiro chat open. It needs **Kiro CLI** (`kiro-cli`) installed and signed in, or `KIRO_API_KEY` set.
+
+```bash
+npx -y github:UDAYKIRAN2725/aidmp-kiro-power runner --yes
+```
+
+For each waiting job the runner:
+1. gives a connected interactive Kiro session about 20 seconds to take it first;
+2. prepares a folder for the project under `~/.aidmp/runner/workspaces/` (cloning the repository the first time) and writes a `.kiro/settings/mcp.json` there that connects the AIDMP tools, pinned to that project;
+3. starts `kiro-cli chat --v3 --no-interactive --trust-all-tools --require-mcp-startup` with the instructions on stdin. The session takes that one job, reports to AIDMP, and exits.
+
+Everything else works as usual: pause, resume, stop, notes, settings, approvals and recovery. If a session dies, AIDMP gives the job to the next one.
+
+**Read this before you use it.** These sessions run with nobody watching, and the default command trusts all tools: they can run commands and edit files without asking. AIDMP still asks you before anything is pushed, but nothing technical confines a session to its folder. That is why the runner needs `--yes`. Run it on a machine and account you are comfortable with, and consider a dedicated user or container.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AIDMP_RUNNER_MAX` | 2 | Sessions at the same time |
+| `AIDMP_RUNNER_DELAY_SEC` | 20 | Head start for a connected interactive session |
+| `AIDMP_RUNNER_JOB_TIMEOUT_SEC` | 14400 | A session that runs longer is stopped (AIDMP then recovers the job) |
+| `AIDMP_RUNNER_ROOT` | `~/.aidmp/runner/workspaces` | Where project folders live |
+| `AIDMP_RUNNER_COMMAND` | `kiro-cli chat --v3 --no-interactive --trust-all-tools --require-mcp-startup` | The command to start. Split on spaces; the prompt goes to stdin. To trust fewer tools, replace `--trust-all-tools` with `--trust-tools=<list>` (see the Kiro CLI docs). |
+| `AIDMP_RUNNER_CLONE` | true | Set to `false` to stop the runner cloning repositories |
+| `AIDMP_RUNNER_YES` | | `true` is the same as `--yes` |
+
+If Kiro CLI can't be started or exits before taking the job, the runner tells you in the project's activity, tries up to 3 times, and then gives up so the job can be cancelled or retried.
+
+**Status:** the runner is tested against a stand-in for `kiro-cli` (limits, workspaces, pinning, failures, time limit). It has not been run against the real Kiro CLI, so the command line and how the CLI loads the MCP configuration depend on your installed version. Please report what you see.
+
 ## When something goes wrong
 
 - **Kiro or the chat is closed, or the computer sleeps.** The plugin pings AIDMP every 30 seconds on its own. If those pings stop for about 3 minutes, AIDMP takes the job back and puts it in the queue. The next session that connects (**aidmp connect**) continues it. It is told what happened, and it checks the branch for partial work instead of starting over. Tasks that were half-done go back to To Do.
@@ -85,6 +124,7 @@ Only one job runs per project at a time. Queue the next one when the current job
 | `mcp.json` | Runs the AIDMP MCP server with `npx` from this repository |
 | `server/` | MCP server (Node.js, stdio) with the `aidmp_*` tools |
 | `skills/aidmp-setup` | Install, start and connect to AIDMP |
+| `runner/` | The runner that starts Kiro CLI sessions for queued jobs (`npx ... runner --yes`) |
 | `skills/aidmp-worker` | Connect to AIDMP and take work started, paused and stopped from the UI |
 | `skills/aidmp-analyze` | Read an existing repository and save a project profile |
 | `skills/aidmp-feature` | Add a feature or fix a bug on its own branch: impact analysis, plan, tests, ask before pushing |

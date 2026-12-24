@@ -65,9 +65,16 @@ tool(
   {
     workspacePath: z.string().min(1).max(500).describe('Absolute path of the folder open in Kiro (where the code will live)'),
     name: z.string().min(1).max(80).optional().describe('Display name in the AIDMP UI (default: Kiro @ <computer name>)'),
+    projectId: uuid().optional().describe('Pin this session to one project: it then only takes that project\'s jobs. Use it when the user said this folder belongs to one project.'),
   },
-  async ({ workspacePath, name }) => {
-    const registration = { name: name ?? `Kiro @ ${os.hostname()}`, workspacePath, kind: 'kiro-ide' };
+  async ({ workspacePath, name, projectId }) => {
+    // The AIDMP runner starts sessions with these set, so they are named, typed and pinned without relying on the model.
+    const registration = {
+      name: name ?? process.env.AIDMP_SESSION_NAME ?? `Kiro @ ${os.hostname()}`,
+      workspacePath,
+      kind: process.env.AIDMP_SESSION_KIND ?? 'kiro-ide',
+      ...((projectId ?? process.env.AIDMP_PROJECT_ID) ? { projectId: projectId ?? process.env.AIDMP_PROJECT_ID } : {}),
+    };
     const worker = await api('POST', '/workers/register', { ...registration, heartbeatSec: heartbeatSec() });
     setWorkerId(worker.id);
     // From now on AIDMP hears from this session every few seconds, even while the model is busy.
@@ -76,6 +83,7 @@ tool(
       workerId: worker.id,
       name: worker.name,
       workspacePath: worker.workspacePath,
+      pinnedTo: worker.project?.name ?? null,
       currentJob: worker.currentJob,
       next: worker.currentJob ? 'You have an unfinished job: call aidmp_next_job to get it back.' : 'Connected. Call aidmp_next_job to wait for work started in the AIDMP UI.',
     };

@@ -296,8 +296,29 @@ check('changed settings reach the running agent', steer3.data.settings?.autonomy
 await call('aidmp_complete_job', { jobId: sj.id, status: 'COMPLETED', summary: 'Fixed' });
 await rest('DELETE', `/projects/${sp.id}`);
 
+// ───────── Parallel sessions: pinning and queue order ─────────
+console.log('\nParallel sessions');
+const pinA = await rest('POST', '/projects', { name: `E2E PinA ${Date.now()}`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/pin-a' });
+const pinB = await rest('POST', '/projects', { name: `E2E PinB ${Date.now()}`, kind: 'EXISTING', gitRepoUrl: 'https://github.com/example/pin-b' });
+const jobOnA = await rest('POST', `/projects/${pinA.id}/jobs`, { type: 'ANALYZE_REPO' });
+const jobOnB = await rest('POST', `/projects/${pinB.id}/jobs`, { type: 'ANALYZE_REPO' });
+const pinned = await call('aidmp_connect', { workspacePath: '/tmp/e2e-pinned', name: 'E2E Pinned', projectId: pinB.id });
+check('aidmp_connect can pin the session to a project', pinned.data.pinnedTo === pinB.name, pinned.data);
+const pinnedJob = await call('aidmp_next_job', { timeoutSec: 5 });
+check('a pinned session takes only its own project’s job, even though the other is older', pinnedJob.data.job?.id === jobOnB.id, pinnedJob.data);
+await call('aidmp_complete_job', { jobId: jobOnB.id, status: 'COMPLETED' });
+const stillQueued = await rest('GET', `/jobs/${jobOnA.id}`);
+check('the other project’s job is still waiting for a session that can take it', stillQueued.status === 'QUEUED', stillQueued.status);
+await rest('POST', `/jobs/${jobOnA.id}/priority`, { priority: 'HIGH' });
+const queue = await rest('GET', '/queue');
+check('the queue API shows it first with its priority', queue[0]?.job.id === jobOnA.id && queue[0].job.priority === 'HIGH', queue.slice(0, 2).map((i) => [i.position, i.job.priority]));
+await rest('POST', `/jobs/${jobOnA.id}/cancel`);
+await rest('DELETE', `/projects/${pinA.id}`);
+await rest('DELETE', `/projects/${pinB.id}`);
+
 // cleanup
-await rest('DELETE', `/workers/${conn.data.workerId}`);
+for (const w of await rest('GET', '/workers')) if (w.name === 'E2E Pinned') await rest('DELETE', `/workers/${w.id}`);
+await rest('DELETE', `/workers/${conn.data.workerId}`).catch(() => undefined);
 await rest('DELETE', `/projects/${projectId}`);
 for (const id of Object.values(ids)) await rest('DELETE', `/agents/${id}`);
 await client.close();

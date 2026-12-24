@@ -5,16 +5,18 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "aidmp-mcp": "server/index.js"
+    "aidmp-kiro-power": "server/cli.js"
   },
-  "files": ["server", "plugin.json", "mcp.json", "skills", "dev.kiro", "README.md"],
+  "files": ["server", "runner", "plugin.json", "mcp.json", "skills", "dev.kiro", "README.md"],
   "engines": {
     "node": ">=20.16"
   },
   "scripts": {
     "start": "node server/index.js",
     "test:e2e": "node test/e2e.mjs",
-    "test:resilience": "node test/resilience.mjs"
+    "test:resilience": "node test/resilience.mjs",
+    "test:runner": "node test/runner.mjs",
+    "runner": "node server/cli.js runner"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
